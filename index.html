@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>FreshHire: AI Career Copilot for freshers</title>
+<style>
+:root{--bg:#f3f6f6;--card:#fff;--ink:#12262b;--muted:#52696e;--line:#cfdcde;--accent:#0f766e;--soft:#d9f0ec;color-scheme:light}
+:root[data-theme=dark]{--bg:#0d1719;--card:#152326;--ink:#e6f0f0;--muted:#9db4b7;--line:#2c4347;--soft:#17403c;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+.wrap{max-width:1040px;margin:auto;padding:20px 16px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{margin:0;font-size:1.7rem;letter-spacing:-.02em}h2{font-size:1.05rem;margin:0 0 10px}
+p{margin:6px 0}.muted{color:var(--muted);font-size:.9rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin:16px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px;min-width:0;overflow-wrap:anywhere}
+textarea{width:100%;height:230px;resize:vertical}
+textarea,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px}
+input[type=file]{max-width:100%;margin:8px 0}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#score{font-size:4rem;font-weight:800;line-height:1;color:var(--accent)}
+progress{width:100%;height:10px;accent-color:var(--accent)}
+.tag{display:inline-block;background:var(--soft);border-radius:6px;padding:3px 10px;margin:3px}
+ul,ol{margin:0;padding-left:20px}li{margin-bottom:8px}
+.wide{grid-column:1/-1}#letter{white-space:pre-wrap}
+footer{text-align:center}[hidden]{display:none!important}
+@media print{header button,.input,.bar,#past,#status,footer{display:none!important}.card{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><div><h1>FreshHire</h1><p class="muted">Your AI career copilot for internships and first jobs</p></div><button id="theme">Dark mode</button></header>
+<div class="grid input">
+<section class="card"><label for="resume"><b>Your resume</b></label><br><input type="file" id="pdf" accept=".pdf" aria-label="Upload resume PDF"><textarea id="resume" placeholder="Paste your resume, or upload a PDF"></textarea><p class="muted" id="c1"></p></section>
+<section class="card"><label for="job"><b>Job description</b></label><p><button id="sample">Try a sample</button></p><textarea id="job" placeholder="Paste the job description"></textarea><p class="muted" id="c2"></p></section>
+</div>
+<div class="bar"><select id="language" aria-label="Feedback language"><option>English</option><option>Tamil</option><option>Hindi</option></select><button class="main" id="go">Analyze resume</button><button id="clear">Clear</button></div>
+<p id="status" role="status"></p>
+<div id="out" hidden>
+<div class="bar"><button id="copy">Copy report</button><button id="print">Save as PDF</button></div>
+<div class="grid">
+<section class="card"><span id="score"></span> / 100<p id="verdict"></p><p id="summary"></p></section>
+<section class="card"><h2>Score breakdown</h2><div id="breakdown"></div></section>
+<section class="card"><h2>Strengths</h2><ul id="strengths"></ul></section>
+<section class="card"><h2>Missing keywords</h2><div id="missing_keywords"></div><p class="muted">Add one only if you really have that skill.</p></section>
+<section class="card wide"><h2>What to fix</h2><ul id="improvements"></ul></section>
+<section class="card"><h2>Likely interview questions</h2><ol id="interview_questions"></ol></section>
+<section class="card"><h2>Project to build next</h2><p id="project_idea"></p></section>
+<section class="card wide"><h2>Cover letter draft</h2><p id="letter"></p><button id="copyLetter">Copy letter</button></section>
+</div>
+</div>
+<section class="card" id="past" style="margin-top:16px"><h2>Past analyses</h2><p class="muted">Saved only in this browser.</p><div class="bar" id="history"></div><p><button id="wipe">Delete history</button></p></section>
+<footer class="muted"><p>Built by Rethesh V S, ApnoAI AI/ML Intern. Powered by Google Gemini.</p></footer>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const say = t => $('status').textContent = t;
+const get = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+const history_ = () => { try { return JSON.parse(get('freshhire')) || []; } catch { return []; } };
+let current;
+
+function theme(t) {
+  document.documentElement.dataset.theme = t;
+  $('theme').textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+}
+theme(get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+$('theme').onclick = () => { const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; theme(t); set('theme', t); };
+
+function count() {
+  for (const [a, b] of [['resume', 'c1'], ['job', 'c2']])
+    $(b).textContent = (($(a).value.trim().match(/\S+/g)) || []).length + ' words';
+}
+$('resume').oninput = $('job').oninput = count;
+count();
+
+function list(id, items, tag = 'li') {
+  $(id).replaceChildren(...(items || []).map(t => {
+    const el = document.createElement(tag);
+    el.textContent = t;
+    if (tag === 'span') el.className = 'tag';
+    return el;
+  }));
+}
+function show(d) {
+  current = d;
+  $('score').textContent = d.ats_score;
+  $('verdict').textContent = d.ats_score >= 75 ? 'Strong match. Polish and apply.' : d.ats_score >= 50 ? 'Fair match. Fix the gaps first.' : 'Weak match. Rework before applying.';
+  $('summary').textContent = d.summary;
+  $('project_idea').textContent = d.project_idea;
+  $('letter').textContent = d.cover_letter || 'Run a new analysis to get a letter.';
+  list('strengths', d.strengths); list('improvements', d.improvements);
+  list('interview_questions', d.interview_questions); list('missing_keywords', d.missing_keywords, 'span');
+  $('breakdown').replaceChildren(...Object.entries({ skills: 40, evidence: 30, clarity: 20, education: 10 }).map(([k, max]) => {
+    const row = document.createElement('label'), bar = document.createElement('progress');
+    bar.max = max; bar.value = d.breakdown?.[k] || 0;
+    row.style.display = 'block';
+    row.append(`${k[0].toUpperCase() + k.slice(1)}: ${bar.value}/${max}`, bar);
+    return row;
+  }));
+  $('out').hidden = false;
+  $('out').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+function drawHistory() {
+  const items = history_();
+  $('past').hidden = !items.length;
+  $('history').replaceChildren(...items.map(h => {
+    const b = document.createElement('button');
+    b.textContent = `${h.data.ats_score}/100, ${h.job} (${h.date})`;
+    b.onclick = () => show(h.data);
+    return b;
+  }));
+}
+$('wipe').onclick = () => { set('freshhire', '[]'); drawHistory(); };
+
+$('go').onclick = async () => {
+  const resume = $('resume').value.trim(), job = $('job').value.trim();
+  if (resume.length < 50 || job.length < 50) return say('Add your full resume and job description (at least 50 characters each).');
+  $('go').disabled = true; say('Analyzing. This can take up to 30 seconds.');
+  try {
+    const r = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ resume, job, language: $('language').value }) });
+    const d = await r.json().catch(() => ({ error: `Server error ${r.status}. Try again.` }));
+    if (!r.ok || typeof d.ats_score !== 'number') throw new Error(d.error || 'Incomplete reply. Try again.');
+    set('freshhire', JSON.stringify([{ date: new Date().toLocaleDateString(), job: job.slice(0, 30), data: d }, ...history_()].slice(0, 5)));
+    drawHistory(); say(''); show(d);
+  } catch (e) { say('Analysis failed: ' + e.message); }
+  finally { $('go').disabled = false; }
+};
+
+async function copy(text, button) {
+  const old = button.textContent;
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied'; }
+  catch { button.textContent = 'Copy blocked'; }
+  setTimeout(() => button.textContent = old, 1500);
+}
+$('copy').onclick = e => copy([`Match score: ${current.ats_score}/100`, current.summary, 'Missing: ' + (current.missing_keywords || []).join(', '), 'Fixes:\n- ' + (current.improvements || []).join('\n- ')].join('\n\n'), e.target);
+$('copyLetter').onclick = e => copy($('letter').textContent, e.target);
+$('print').onclick = () => print();
+$('clear').onclick = () => { $('resume').value = $('job').value = $('pdf').value = ''; $('out').hidden = true; say(''); count(); };
+$('sample').onclick = () => {
+  $('resume').value = 'Arun Kumar. B.E. Computer Science, third year, CGPA 8.2. Skills: Python, pandas, scikit-learn, Git. Projects: house price prediction with linear regression; student attendance web app.';
+  $('job').value = 'AI/ML Intern. Required: Python, machine learning, scikit-learn, SQL, Docker and model deployment. Good to have: cloud basics and MLOps.';
+  count();
+};
+
+$('pdf').onchange = async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  try {
+    say('Reading PDF...');
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+    let text = '';
+    for (let n = 1; n <= doc.numPages; n++)
+      text += (await (await doc.getPage(n)).getTextContent()).items.map(x => x.str + (x.hasEOL ? '\n' : ' ')).join('') + '\n';
+    if (!text.trim()) throw new Error('scan');
+    $('resume').value = text.trim(); count(); say('PDF loaded.');
+  } catch { say('Could not read text from that PDF. Paste the resume instead.'); }
+};
+drawHistory();
+</script>
+</body>
+</html>
